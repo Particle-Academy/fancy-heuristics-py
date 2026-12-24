@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fancy-heuristics"
+version = "0.1.0"
+description = "Dependency-free interaction analytics server: wire v1/v2, sessions, heatmaps and keyed pixel pings."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Particle Academy"}]
+dependencies = []
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/Particle-Academy/fancy-heuristics-py"
+Issues = "https://github.com/Particle-Academy/fancy-heuristics-py/issues"
+Source = "https://github.com/Particle-Academy/fancy-heuristics-py"
+
+[dependency-groups]
+test = ["pytest>=8.0", "fancy-conformance==0.67.0"]
+lint = ["ruff>=0.16"]
+typecheck = ["mypy>=1.11"]
+dev = [{include-group = "test"}, {include-group = "lint"}, {include-group = "typecheck"}]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fancy_heuristics"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/scripts", "/README.md", "/AGENTS.md", "/CONTRIBUTING.md", "/CHANGELOG.md", "/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib -ra"
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/check_guards.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["fancy_heuristics"]
+mypy_path = "src"
+strict = true
