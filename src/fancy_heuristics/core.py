@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -56,6 +56,9 @@ NAME = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+\Z")
 HANDLE = re.compile(r"[A-Za-z0-9_.:-]+\Z")
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.IGNORECASE)
 HEX = re.compile(r"[0-9a-f]+\Z", re.IGNORECASE)
+INT64_MIN = -(1 << 63)
+INT64_MAX = (1 << 63) - 1
+NUMERIC_TIME = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\Z")
 
 
 class EnvelopeError(ValueError):
@@ -147,23 +150,35 @@ def _json_scalar(value: object) -> str:
     return json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(",", ":")).replace("/", "\\/")
 
 
+def _signed_timestamp(value: int) -> int:
+    if not INT64_MIN <= value <= INT64_MAX:
+        raise EventRejected("invalid_ts")
+    return value
+
+
 def _timestamp(value: object, now: int) -> int:
     if value is None:
-        return now
+        return _signed_timestamp(now)
     if isinstance(value, bool):
         raise EventRejected("invalid_ts")
     try:
-        if isinstance(value, (int, float)) or (isinstance(value, str) and re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value)):
-            numeric = float(value)
-            if not math.isfinite(numeric):
+        if isinstance(value, int):
+            return _signed_timestamp(value)
+        if isinstance(value, float):
+            if not math.isfinite(value):
                 raise ValueError
-            return int(numeric)
+            return _signed_timestamp(int(value))
+        if isinstance(value, str) and NUMERIC_TIME.fullmatch(value):
+            numeric = Decimal(value)
+            if numeric <= INT64_MIN - 1 or numeric >= INT64_MAX + 1:
+                raise ValueError
+            return _signed_timestamp(int(numeric))
         if isinstance(value, str):
             date = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if date.tzinfo is None:
                 date = date.replace(tzinfo=UTC)
-            return int(date.timestamp() * 1000)
-    except (ValueError, OverflowError, OSError) as error:
+            return _signed_timestamp(int(date.timestamp() * 1000))
+    except (ValueError, OverflowError, OSError, InvalidOperation) as error:
         raise EventRejected("invalid_ts") from error
     raise EventRejected("invalid_ts")
 
@@ -274,7 +289,8 @@ class Heuristics:
                 raise EventRejected("invalid_event_id") from error
         route_value = raw.get("route")
         route: Row = route_value if isinstance(route_value, dict) else {}
-        path = self._path(raw.get("path", route.get("path")))
+        raw_path = raw.get("path")
+        path = self._path(route.get("path") if raw_path is None else raw_path)
         timestamp = _timestamp(raw.get("ts"), now)
         if public and (
             timestamp > now + limits.max_future_skew_seconds * 1000
@@ -490,7 +506,9 @@ class Heuristics:
             ],
         }
 
-    def ping(self, payload: Mapping[str, Any], *, ip: str | None = None, user_agent: str | None = None) -> Row:
+    def ping(
+        self, payload: Mapping[str, Any], *, ip: str | None = None, user_agent: str | None = None, public: bool = False
+    ) -> Row:
         limits = self.config.limits
         bad = []
         for key in ("siteKey", "style", "mode", "path"):
@@ -510,7 +528,14 @@ class Heuristics:
         if len(path) > limits.max_path_length:
             raise EnvelopeError(["path"])
         try:
-            at = _timestamp(payload.get("ts"), self.clock())
+            now = self.clock()
+            if public and payload.get("ts") is not None:
+                _number(payload["ts"])
+            at = _timestamp(payload.get("ts"), now)
+            if public and (
+                at > now + limits.max_future_skew_seconds * 1000 or at < now - limits.max_past_skew_seconds * 1000
+            ):
+                raise EventRejected("invalid_ts")
         except EventRejected as error:
             raise EnvelopeError(["ts"]) from error
         hash_key = self.config.ip_hash_key

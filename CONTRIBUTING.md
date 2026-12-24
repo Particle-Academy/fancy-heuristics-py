@@ -40,3 +40,9 @@ counts match deletion counts in either retention-window order. SQLite events,
 receipt and rollup stay in one transaction. BEGIN IMMEDIATE and unique identity
 constraints guard independent writers. Existing histories are never silently
 rewritten to make a test pass.
+
+Memory rollback journals only changed entries; its tests count copied rows at
+zero and 5000 stored events rather than relying on timing. Nested savepoints
+must survive both inner and outer failures. SQLite scans have a start-ID ceiling
+and release the lock between bounded pages. Do not hold a generator lock over a
+yield. Public pixel times have skew bounds; trusted imports still fit signed64.

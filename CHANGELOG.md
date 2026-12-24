@@ -17,5 +17,10 @@ minor version and say what the host must do.
   keyed pixel IP hashes and host-scheduled retention with accurate dry runs.
 - Both stores consume the pinned fancy-conformance 0.67.0 server cases;
   native concurrency, rollback, privacy and ASGI checks cover additional guards.
+- Memory transactions use changed-entry undo logs, including nested rollback;
+  SQLite scans release locks between finite ID-ordered pages.
+- Legal repeated HTTP/2 headers are accepted, pixel/import timestamp bounds are
+  enforced, callback failures retain a 500 response, and quota windows expire
+  incrementally with oldest-window eviction at capacity.
 
 GA-style reports, UA classification and pixel site verification are not included.

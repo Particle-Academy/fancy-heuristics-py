@@ -8,6 +8,7 @@ import hmac
 import json
 import secrets
 import threading
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -62,7 +63,7 @@ class ASGIApp:
     def __init__(self, heuristics: Heuristics, *, on_error: Callable[[Exception], None] | None = None) -> None:
         self.heuristics = heuristics
         self.on_error = on_error
-        self._clients: dict[bytes, tuple[int, int]] = {}
+        self._clients: OrderedDict[bytes, tuple[int, int]] = OrderedDict()
         self._lock = threading.Lock()
         self._client_key = secrets.token_bytes(32)
 
@@ -74,10 +75,16 @@ class ASGIApp:
         period = int(config.throttle_period_seconds * 1000)
         key = hmac.new(self._client_key, client.encode("utf-8"), hashlib.sha256).digest()
         with self._lock:
-            self._clients = {identifier: value for identifier, value in self._clients.items() if now < value[0]}
+            while self._clients:
+                oldest = next(iter(self._clients))
+                if now < self._clients[oldest][0]:
+                    break
+                self._clients.popitem(last=False)
+            if key in self._clients and now >= self._clients[key][0]:
+                del self._clients[key]
             if key not in self._clients:
                 if len(self._clients) >= config.throttle_max_clients:
-                    return False
+                    self._clients.popitem(last=False)
                 self._clients[key] = (now + period, 0)
             end, count = self._clients[key]
             if count >= config.throttle_requests:
@@ -175,11 +182,15 @@ class ASGIApp:
         origin = None
         try:
             headers: dict[str, str] = {}
+            ambiguous = {"origin", "content-length", "content-type", "access-control-request-headers"}
             for key, raw in scope.get("headers", []):
-                name, value = key.decode("ascii").lower(), raw.decode("latin-1")
-                if name in headers or any(c in value for c in "\r\n\x00"):
+                name = key.decode("ascii").lower()
+                if name not in ambiguous and name != "user-agent":
+                    continue
+                value = raw.decode("latin-1")
+                if (name in ambiguous and name in headers) or any(c in value for c in "\r\n\x00"):
                     raise _BodyError(400, "invalid_headers")
-                headers[name] = value
+                headers.setdefault(name, value)
             origin = headers.get("origin")
             config = self.heuristics.config
             paths = [config.prefix + "/collect", config.prefix + "/pixel"]
@@ -208,7 +219,7 @@ class ASGIApp:
                 result = await asyncio.to_thread(self.heuristics.ingest, payload, user_agent=user_agent)
                 response = result.to_response()
             else:
-                ping = await asyncio.to_thread(self.heuristics.ping, payload, ip=ip, user_agent=user_agent)
+                ping = await asyncio.to_thread(self.heuristics.ping, payload, ip=ip, user_agent=user_agent, public=True)
                 response = {"ok": True, "id": ping["id"]}
             await self._respond(send, 202, response, origin)
         except _BodyError as error:
@@ -218,6 +229,9 @@ class ASGIApp:
         except TimeoutError:
             await self._respond(send, 408, {"error": "body_timeout"}, origin)
         except Exception as error:
-            if self.on_error is not None:
-                self.on_error(error)
+            try:
+                if self.on_error is not None:
+                    self.on_error(error)
+            except Exception:
+                pass
             await self._respond(send, 500, {"error": "internal_error"}, origin)

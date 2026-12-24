@@ -166,7 +166,8 @@ def test_throttle_capacity_expiry_and_private_client_keys(store: Store) -> None:
     config = replace(Config(), throttle_max_clients=1)
     app = ASGIApp(Heuristics(store, config=config, clock=lambda: now[0]))
     assert request(app, batch(), client="192.0.2.1")[0] == 202
-    assert request(app, batch(), client="192.0.2.2")[0] == 429
+    assert request(app, batch(), client="192.0.2.2")[0] == 202
+    assert len(app._clients) == 1
     assert "192.0.2" not in repr(app._clients)
     now[0] += 61000
     assert request(app, batch(), client="192.0.2.2")[0] == 202

@@ -55,6 +55,8 @@ by its original zero-based index while valid neighbors are stored. Diagnostics
 never echo submitted values. Both stores transact the events, receipt and
 session rollup together; SQLite serializes concurrent writers with
 `BEGIN IMMEDIATE` and unique site/identity constraints.
+Memory transactions journal changed entries, including nested savepoints;
+ingestion does not copy the stored event history.
 
 v1 pageview/click/dwell/scroll/pointer map to ui.view/ui.activate/engage.time/
 engage.scroll/pointer.sample. Agent clicks become agent.act, or agent.tool
@@ -68,12 +70,18 @@ values. Event times accept epoch milliseconds or ISO 8601; an omitted time uses
 the current clock. Public skew checking is on by default. Trusted imports may
 explicitly use `ingest(payload, public=False)`; this does not disable other
 validation or identities.
+Trusted imports still enforce signed 64-bit timestamp representation, including
+the exact integer extremes; they cannot pass an unrepresentable time to a store.
 
 JSON POSTs require application/json. Malformed UTF-8/JSON, duplicate keys,
 nonfinite numbers, excessive depth/chunks and partial bodies fail before
 storage. Body-byte limits apply while chunks arrive, not just to Content-Length.
 Unexpected store faults roll back and return a generic 500. An optional
 `ASGIApp(..., on_error=callback)` lets the host receive the exception privately.
+A callback failure cannot prevent the generic 500 response. Repeated unread
+headers such as HTTP/2 cookie fields are ignored. Repeats of origin,
+content-length, content-type or access-control-request-headers are ambiguous
+and refused; the first user-agent value is used.
 
 ## CORS and limits
 
@@ -98,9 +106,16 @@ at most 10000 live client buckets; set throttle_requests=0 to disable it.
 Quota is shared by the two routes within an app instance. OPTIONS is exempt.
 For a multi-process deployment use the host's shared limiter and disable this
 local one. Client buckets use an ephemeral keyed digest, not raw IP text.
+Expired windows are removed incrementally; a full cache evicts the oldest
+window to admit a new client. Behind a proxy without trusted client addresses,
+all visitors share the proxy's quota.
 
 SQLite's busy timeout (30 seconds) and scan/prune page size (1000) are constructor
-options. Heatmap grid size defaults to 24; an explicit grid is at least one.
+options. Scans release the lock between ID-ordered pages. The ID ceiling is
+captured on first advance: later IDs are excluded; rows pruned before a page
+is fetched are skipped, while already buffered rows may still be yielded.
+This is not a single historical snapshot. New databases use non-reused IDs.
+Heatmap grid size defaults to 24; an explicit grid is at least one.
 
 ## Queries, pixels and retention
 
@@ -112,6 +127,10 @@ can correct landing/start without replacing a newer exit/actor. First-seen
 context survives. Bounce is <=1 pageview and <=1 other event.
 
 `POST /heuristics/pixel` or `analytics.ping(...)` stores a pixel liveness record.
+The HTTP pixel route applies the same inclusive past/future skew bounds as
+events and returns 422 on ts outside them. The core ping method is trusted
+for imports by default (or use public=True explicitly); all paths enforce the
+signed 64-bit timestamp range.
 IP hashes are HMAC-SHA256 under `ip_hash_key`; without a key no hash is stored.
 Raw IPs and keys never enter either store. The HTTP adapter uses the ASGI peer
 address, ignoring forwarded-IP headers. If you trust a proxy, configure that

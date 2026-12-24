@@ -32,6 +32,117 @@ class Guard:
 
 GUARDS = [
     Guard(
+        "memory-batch-cost",
+        "stores.py",
+        "start = len(self._undo)",
+        "copy.deepcopy(self._events)\n            start = len(self._undo)",
+        "test_store_boundaries.py",
+        "transaction_copy_work and memory",
+        "memory",
+    ),
+    Guard(
+        "memory-nested-undo",
+        "stores.py",
+        "if self._depth == 0:",
+        "if True:",
+        "test_store_boundaries.py",
+        "outer_rollback_undoes_successful_nested and memory",
+        "memory",
+    ),
+    Guard(
+        "memory-prune-undo",
+        "stores.py",
+        "self._remember(restore_collections)",
+        "pass",
+        "test_store_boundaries.py",
+        "outer_rollback_restores_pruned and memory",
+        "memory",
+    ),
+    Guard(
+        "legal-repeated-headers",
+        "asgi.py",
+        "name in ambiguous and name in headers",
+        "name in headers",
+        "test_http_boundaries.py",
+        "legal_repeated",
+    ),
+    Guard(
+        "public-pixel-skew",
+        "asgi.py",
+        "public=True",
+        "public=False",
+        "test_http_boundaries.py",
+        "public_pixel_time_limits",
+    ),
+    Guard(
+        "timestamp-signed64",
+        "core.py",
+        "if not INT64_MIN <= value <= INT64_MAX:",
+        "if False:",
+        "test_http_boundaries.py",
+        "trusted_event_import_still",
+    ),
+    Guard(
+        "timestamp-integer-precision",
+        "core.py",
+        "return _signed_timestamp(value)",
+        "return _signed_timestamp(int(float(value)))",
+        "test_http_boundaries.py",
+        "trusted_event_timestamp_extremes",
+    ),
+    Guard(
+        "sqlite-yield-lock",
+        "stores.py",
+        "@scan-lock",
+        "",
+        "test_store_boundaries.py",
+        "paused_sqlite_scan_allows",
+        "sqlite",
+    ),
+    Guard(
+        "sqlite-scan-ceiling",
+        "stores.py",
+        'self._connection.execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()[0]',
+        "9223372036854775807",
+        "test_store_boundaries.py",
+        "scan_excludes_new_ids",
+        "sqlite",
+    ),
+    Guard(
+        "sqlite-non-reused-ids",
+        "stores.py",
+        "@reused-ids",
+        "",
+        "test_store_boundaries.py",
+        "scan_excludes_new_ids",
+        "sqlite",
+    ),
+    Guard(
+        "null-route-path-fallback",
+        "core.py",
+        'route.get("path") if raw_path is None else raw_path',
+        'raw.get("path", route.get("path"))',
+        "test_http_boundaries.py",
+        "null_or_absent_event_path",
+    ),
+    Guard(
+        "error-callback-isolation",
+        "asgi.py",
+        "            except Exception:\n                pass",
+        "            except ValueError:\n                pass",
+        "test_http_boundaries.py",
+        "error_callback_failure",
+    ),
+    Guard(
+        "quota-incremental-expiry",
+        "asgi.py",
+        "while self._clients:",
+        "self._clients = OrderedDict((key, value) for key, value in self._clients.items() if now < value[0])\n            while self._clients:",
+        "test_http_boundaries.py",
+        "quota_expiration_work",
+    ),
+    Guard("quota-oldest-eviction", "asgi.py", "@quota-newest", "", "test_http_boundaries.py", "new_client_evicts"),
+    Guard(
         "unicode-metadata",
         "core.py",
         "if not _valid_utf8(key) or (isinstance(item, str) and not _valid_utf8(item)):",
@@ -292,6 +403,28 @@ GUARDS = [
 
 
 def mutate(source: str, guard: Guard) -> str:
+    if guard.old == "@scan-lock":
+        tree = ast.parse(source)
+        cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "SQLiteStore")
+        method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "iter_events")
+        first = (
+            method.body[1]
+            if isinstance(method.body[0], ast.Expr) and isinstance(method.body[0].value, ast.Constant)
+            else method.body[0]
+        )
+        lines = source.splitlines(keepends=True)
+        assert method.end_lineno is not None
+        lines[first.lineno - 1 : method.end_lineno] = [
+            "        with self._lock:\n",
+            *["    " + line for line in lines[first.lineno - 1 : method.end_lineno]],
+        ]
+        return "".join(lines)
+    if guard.old == "@reused-ids":
+        assert source.count("INTEGER PRIMARY KEY AUTOINCREMENT") == 2
+        return source.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER PRIMARY KEY")
+    if guard.old == "@quota-newest":
+        assert source.count("popitem(last=False)") == 2
+        return source.replace("popitem(last=False)", "popitem(last=True)")
     if guard.old == "@disjoint-memory":
         old = 'if e["id"] not in pointer and e["occurred_at"] < cutoffs["events"]'
         assert old in source

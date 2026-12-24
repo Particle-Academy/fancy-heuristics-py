@@ -6,7 +6,7 @@ import copy
 import json
 import sqlite3
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, Protocol, cast, runtime_checkable
@@ -42,6 +42,8 @@ class MemoryStore:
         self._ping_sequence = 0
         self._lock = threading.RLock()
         self._closed = False
+        self._undo: list[Callable[[], None]] = []
+        self._depth = 0
 
     def _check(self) -> None:
         if self._closed:
@@ -51,30 +53,22 @@ class MemoryStore:
     def transaction(self) -> Iterator[None]:
         with self._lock:
             self._check()
-            snapshot = copy.deepcopy(
-                (
-                    self._events,
-                    self._sessions,
-                    self._receipts,
-                    self._pings,
-                    self._event_ids,
-                    self._sequence,
-                    self._ping_sequence,
-                )
-            )
+            start = len(self._undo)
+            self._depth += 1
             try:
                 yield
             except BaseException:
-                (
-                    self._events,
-                    self._sessions,
-                    self._receipts,
-                    self._pings,
-                    self._event_ids,
-                    self._sequence,
-                    self._ping_sequence,
-                ) = snapshot
+                while len(self._undo) > start:
+                    self._undo.pop()()
                 raise
+            finally:
+                self._depth -= 1
+                if self._depth == 0:
+                    self._undo.clear()
+
+    def _remember(self, undo: Callable[[], None]) -> None:
+        if self._depth:
+            self._undo.append(undo)
 
     def get_receipt(self, site: str, batch_id: str) -> Row | None:
         with self._lock:
@@ -87,7 +81,13 @@ class MemoryStore:
             self._check()
             if (site, batch_id) in self._receipts:
                 raise ValueError("Batch identity already exists")
-            self._receipts[(site, batch_id)] = (received_at, copy.deepcopy(result))
+            value = (received_at, copy.deepcopy(result))
+
+            def undo() -> None:
+                self._receipts.pop((site, batch_id), None)
+
+            self._remember(undo)
+            self._receipts[(site, batch_id)] = value
 
     def has_event(self, site: str, event_id: str) -> bool:
         with self._lock:
@@ -101,8 +101,17 @@ class MemoryStore:
             key = (event["site_key"], identity)
             if identity is not None and key in self._event_ids:
                 raise ValueError("Event identity already exists")
-            self._sequence += 1
-            value = {**copy.deepcopy(event), "id": self._sequence}
+            previous, length = self._sequence, len(self._events)
+            value = {**copy.deepcopy(event), "id": previous + 1}
+
+            def undo() -> None:
+                del self._events[length:]
+                self._sequence = previous
+                if identity is not None:
+                    self._event_ids.discard((value["site_key"], identity))
+
+            self._remember(undo)
+            self._sequence = previous + 1
             self._events.append(value)
             if identity is not None:
                 self._event_ids.add((event["site_key"], identity))
@@ -128,7 +137,18 @@ class MemoryStore:
     def put_session(self, session: Row) -> None:
         with self._lock:
             self._check()
-            self._sessions[(session["site_key"], session["session_id"])] = copy.deepcopy(session)
+            key = (session["site_key"], session["session_id"])
+            previous = self._sessions.get(key)
+            value = copy.deepcopy(session)
+
+            def undo() -> None:
+                if previous is None:
+                    self._sessions.pop(key, None)
+                else:
+                    self._sessions[key] = previous
+
+            self._remember(undo)
+            self._sessions[key] = value
 
     def sessions(self) -> list[Row]:
         with self._lock:
@@ -138,8 +158,15 @@ class MemoryStore:
     def append_ping(self, ping: Row) -> Row:
         with self._lock:
             self._check()
-            self._ping_sequence += 1
-            value = {**copy.deepcopy(ping), "id": self._ping_sequence}
+            previous, length = self._ping_sequence, len(self._pings)
+            value = {**copy.deepcopy(ping), "id": previous + 1}
+
+            def undo() -> None:
+                del self._pings[length:]
+                self._ping_sequence = previous
+
+            self._remember(undo)
+            self._ping_sequence = previous + 1
             self._pings.append(value)
             return copy.deepcopy(value)
 
@@ -165,15 +192,19 @@ class MemoryStore:
                 "receipts": len(receipts),
             }
             if not dry_run:
-                self._events = [e for e in self._events if e["id"] not in pointer | events]
-                self._event_ids = {
-                    (e["site_key"], e["event_id"]) for e in self._events if e.get("event_id") is not None
-                }
-                self._pings = [e for e in self._pings if e["id"] not in pings]
-                for key in sessions:
-                    del self._sessions[key]
-                for key in receipts:
-                    del self._receipts[key]
+                old = (self._events, self._event_ids, self._pings, self._sessions, self._receipts)
+                kept_events = [e for e in self._events if e["id"] not in pointer | events]
+                kept_ids = {(e["site_key"], e["event_id"]) for e in kept_events if e.get("event_id") is not None}
+                kept_pings = [e for e in self._pings if e["id"] not in pings]
+                kept_sessions = {key: value for key, value in self._sessions.items() if key not in sessions}
+                kept_receipts = {key: value for key, value in self._receipts.items() if key not in receipts}
+
+                def restore_collections() -> None:
+                    self._events, self._event_ids, self._pings, self._sessions, self._receipts = old
+
+                self._remember(restore_collections)
+                self._events, self._event_ids, self._pings = kept_events, kept_ids, kept_pings
+                self._sessions, self._receipts = kept_sessions, kept_receipts
             return counts
 
     def close(self) -> None:
@@ -211,7 +242,7 @@ class SQLiteStore:
         self._connection.execute("PRAGMA foreign_keys=ON")
         self._connection.executescript("""
             CREATE TABLE IF NOT EXISTS events (
-                id INTEGER PRIMARY KEY, site_key TEXT NOT NULL, path TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, site_key TEXT NOT NULL, path TEXT NOT NULL,
                 kind TEXT NOT NULL, event_id TEXT, occurred_at INTEGER NOT NULL, body TEXT NOT NULL,
                 UNIQUE(site_key,event_id));
             CREATE INDEX IF NOT EXISTS event_lookup ON events(site_key,path,occurred_at);
@@ -222,7 +253,7 @@ class SQLiteStore:
                 site_key TEXT NOT NULL, session_id TEXT NOT NULL, last_event_at INTEGER NOT NULL,
                 body TEXT NOT NULL, PRIMARY KEY(site_key,session_id));
             CREATE TABLE IF NOT EXISTS pings (
-                id INTEGER PRIMARY KEY, pinged_at INTEGER NOT NULL, body TEXT NOT NULL);
+                id INTEGER PRIMARY KEY AUTOINCREMENT, pinged_at INTEGER NOT NULL, body TEXT NOT NULL);
         """)
 
     @contextmanager
@@ -290,21 +321,33 @@ class SQLiteStore:
             return {**copy.deepcopy(event), "id": cursor.lastrowid}
 
     def iter_events(self, site: str | None = None, path: str | None = None) -> Iterator[Row]:
-        where = []
+        """Finite ID-ordered pages, without a scan-owned lock while yielding.
+
+        The ceiling is captured when first advanced. New IDs beyond that ceiling
+        are excluded. Rows pruned before their page is fetched are skipped;
+        already buffered rows may still be yielded. This is not one historical
+        database snapshot. IDs in new stores are never reused after pruning.
+        An explicit enclosing transaction still owns its transaction lock.
+        Keep the store open until iteration ends.
+        """
+        where = ["id > ?", "id <= ?"]
         args: list[str] = []
         for column, value in [("site_key", site), ("path", path)]:
             if value is not None:
                 where.append(column + "=?")
                 args.append(value)
-        query = "SELECT id,body FROM events" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id"
+        query = "SELECT id,body FROM events WHERE " + " AND ".join(where) + " ORDER BY id LIMIT ?"
         with self._lock:
-            cursor = self._connection.execute(query, args)
-            try:
-                while rows := cursor.fetchmany(self._page):
-                    for identifier, raw in rows:
-                        yield {**self._load(raw), "id": identifier}
-            finally:
-                cursor.close()
+            ceiling = self._connection.execute("SELECT COALESCE(MAX(id),0) FROM events").fetchone()[0]
+        last = 0
+        while True:
+            with self._lock:
+                rows = self._connection.execute(query, (last, ceiling, *args, self._page)).fetchall()
+            if not rows:
+                return
+            for identifier, raw in rows:
+                last = identifier
+                yield {**self._load(raw), "id": identifier}
 
     def get_session(self, site: str, session_id: str) -> Row | None:
         with self._lock:
