@@ -65,6 +65,33 @@ when `meta.via == "relay"`, stored as kind agent. Legacy labels become
 to register additional well-formed event names.
 
 Paths drop query strings and fragments. Page titles belong to ui.view only.
+Address redaction is on by default for event paths, route patterns, pixel
+paths and first-seen session referrers. Landing and exit paths use those same
+redacted event values. A secret-looking segment becomes `:token`; referrers
+also lose credentials, query strings and fragments. Plain numbers, ordinary
+words and route placeholders remain readable. Route `:id` patterns are derived
+from the original path before redaction. Raw input bounds still apply.
+
+```python
+from fancy_heuristics import Config, PathRedactor
+
+policy = PathRedactor()
+assert policy.path("/reset-password/made-up-code") == "/reset-password/:token"
+# A custom list replaces the default announcing words; random-looking values
+# are still redacted. Config(redact=False) explicitly disables the rule.
+config = Config(secret_words=("coupon", "reset-password", "invite"))
+```
+
+Random codes made only of lower-case letters, or shorter than 12 characters,
+look like ordinary names unless a telling word comes before them. Exclude
+such pages in the browser collector with `excludePaths`, and send
+`Referrer-Policy: no-referrer` on them. Server-side redaction cannot remove an
+address from an HTTP header already received. Do not put secrets in event
+labels, titles, arbitrary metadata or user-agent strings: these are not path
+fields and this rule does not inspect them. Existing stored history is not
+rewritten. With `Config(redact=False)`, the host takes responsibility for raw
+addresses and referrers.
+
 Metadata/properties accept flat string/number/boolean/null values, never nested
 values. Event times accept epoch milliseconds or ISO 8601; an omitted time uses
 the current clock. Public skew checking is on by default. Trusted imports may
@@ -147,7 +174,11 @@ expires batch-replay memory; event identity persists while its raw event does.
 
 ## Proven coverage and exclusions
 
-Both stores run every one of the **48 server cases in fancy-conformance 0.67.0**.
+The release dependency remains pinned to **fancy-conformance 0.67.0** until the
+next shared suite is published. The address-policy work is also checked against
+the explicitly identified local successor wheel: 161 server cases on each
+store, including all 87 address cases. This is development evidence, not a
+claim that an unpublished shared-suite version can be installed from PyPI.
 The 17 JS collector cases are listed explicitly as not applicable, never counted
 as passes. Native tests cover keyed hashes, prune boundaries, simultaneous
 SQLite identities, injected mid-batch failures and ASGI body guards. Guard

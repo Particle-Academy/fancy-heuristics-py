@@ -32,6 +32,118 @@ class Guard:
 
 GUARDS = [
     Guard(
+        "event-address-redaction",
+        "core.py",
+        '"event_id": identity,\n            "path": self._redactor.path(path),',
+        '"event_id": identity,\n            "path": path,',
+        "test_paths.py",
+        "all_ingest_and_rollup or every_taxonomy or legacy_paths",
+    ),
+    Guard(
+        "pixel-address-redaction",
+        "core.py",
+        '"visible": payload["visible"],\n            "path": self._redactor.path(path),',
+        '"visible": payload["visible"],\n            "path": path,',
+        "test_paths.py",
+        "pixel_ingest",
+    ),
+    Guard(
+        "supplied-pattern-redaction",
+        "core.py",
+        "supplied_pattern = self._redactor.path(supplied_pattern)",
+        "supplied_pattern = supplied_pattern",
+        "test_paths.py",
+        "all_ingest_and_rollup or explicit_pattern",
+    ),
+    Guard(
+        "derived-pattern-redaction",
+        "core.py",
+        "self._redactor.path(pattern)[: limits.max_route_pattern_length]",
+        "pattern[: limits.max_route_pattern_length]",
+        "test_paths.py",
+        "legacy_paths",
+    ),
+    Guard(
+        "raw-id-pattern-derivation",
+        "core.py",
+        'for segment in path.split("/")',
+        'for segment in self._redactor.path(path).split("/")',
+        "test_paths.py",
+        "pattern_is_derived_from_raw_ids",
+    ),
+    Guard(
+        "referrer-redaction",
+        "core.py",
+        "raw_referrer = self._redactor.url(raw_referrer)",
+        "raw_referrer = raw_referrer",
+        "test_paths.py",
+        "all_ingest_and_rollup or short_limits",
+    ),
+    Guard(
+        "referrer-before-clipping",
+        "core.py",
+        "raw_referrer = self._redactor.url(raw_referrer)",
+        "raw_referrer = self._redactor.url(raw_referrer[:maximum])",
+        "test_paths.py",
+        "short_limits",
+    ),
+    Guard(
+        "pattern-before-clipping",
+        "core.py",
+        "supplied_pattern = self._redactor.path(supplied_pattern)",
+        "supplied_pattern = self._redactor.path(supplied_pattern[:limits.max_route_pattern_length])",
+        "test_paths.py",
+        "explicit_pattern",
+    ),
+    Guard(
+        "address-percent-decoding",
+        "paths.py",
+        '_decode(segment).split("/")',
+        'segment.split("/")',
+        "test_paths.py",
+        "shared_address_cases",
+    ),
+    Guard(
+        "address-announcing-word",
+        "paths.py",
+        "after = True",
+        "after = False",
+        "test_paths.py",
+        "shared_address_cases",
+    ),
+    Guard(
+        "address-random-looking-segment",
+        "paths.py",
+        "if after else _looks_secret(part):",
+        "if after else False:",
+        "test_paths.py",
+        "shared_address_cases",
+    ),
+    Guard(
+        "address-template-placeholder",
+        "paths.py",
+        "if not part or _PLACEHOLDER.fullmatch(part):",
+        "if not part:",
+        "test_paths.py",
+        "shared_address_cases",
+    ),
+    Guard(
+        "address-custom-words",
+        "paths.py",
+        "self._secret = frozenset(map(_word, words))",
+        "self._secret = frozenset(map(_word, SECRET_WORDS))",
+        "test_paths.py",
+        "custom_words",
+    ),
+    Guard(
+        "address-explicit-opt-out",
+        "paths.py",
+        "self._enabled = enabled",
+        "self._enabled = True",
+        "test_paths.py",
+        "opt_out",
+    ),
+    Guard(
         "memory-batch-cost",
         "stores.py",
         "start = len(self._undo)",
@@ -489,6 +601,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("guard-results.json"))
     parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--conformance-dev-version", help="Explicit unreleased shared-suite wheel metadata version")
     args = parser.parse_args()
     assert args.timeout > 0
     original = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in PACKAGE.glob("*.py")}
@@ -502,7 +615,10 @@ def main() -> None:
         control = scratch / "control"
         control.mkdir()
         env["PYTHONPATH"] = str(ROOT / "src")
-        code, output, cases = run_tests(control, ["tests"], env, args.timeout)
+        shared_args = (
+            ["--conformance-dev-version=" + args.conformance_dev_version] if args.conformance_dev_version else []
+        )
+        code, output, cases = run_tests(control, ["tests", *shared_args], env, args.timeout)
         assert code == 0 and not any(list(case) for case in cases), output
         control_count = len(cases)
         for guard in GUARDS:
@@ -525,7 +641,9 @@ def main() -> None:
                 capture_output=True,
             )
             assert check.returncode == 0, "Mutant package did not import from the isolated copy"
-            code, output, cases = run_tests(target, ["tests/" + guard.tests, "-k", guard.select], env, args.timeout)
+            code, output, cases = run_tests(
+                target, ["tests/" + guard.tests, "-k", guard.select, *shared_args], env, args.timeout
+            )
             failures = [case.attrib["name"] for case in cases if case.find("failure") is not None]
             assert code == 1 and failures, "SURVIVED " + guard.name + "\n" + output
             if guard.store == "both":

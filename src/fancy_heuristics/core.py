@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .config import Config
+from .paths import PathRedactor
 from .stores import Row, Store
 
 CORE_NAMES = (
@@ -203,6 +204,7 @@ class Heuristics:
     def __init__(self, store: Store, *, config: Config | None = None, clock: Callable[[], int] | None = None) -> None:
         self.store = store
         self.config = config or Config()
+        self._redactor = PathRedactor(self.config.secret_words, self.config.redact)
         self.clock = clock or (lambda: time.time_ns() // 1000000)
 
     def _envelope(self, payload: Row) -> None:
@@ -364,6 +366,12 @@ class Heuristics:
             else segment
             for segment in path.split("/")
         )
+        supplied_pattern = route.get("pattern") if v2 else None
+        # Judge complete input before clipping; derive :id from the raw path.
+        if isinstance(supplied_pattern, str):
+            supplied_pattern = self._redactor.path(supplied_pattern)
+        route_pattern = _handle(supplied_pattern, limits.max_route_pattern_length)
+        route_pattern = route_pattern or self._redactor.path(pattern)[: limits.max_route_pattern_length]
         return {
             "site_key": batch["siteKey"],
             "session_id": batch.get("sessionId"),
@@ -372,11 +380,10 @@ class Heuristics:
             "name": name,
             "schema_version": 2 if v2 else 1,
             "event_id": identity,
-            "path": path,
+            "path": self._redactor.path(path),
             "occurred_at": timestamp,
             "route_name": _handle(route.get("name"), limits.max_route_name_length) if v2 else None,
-            "route_pattern": (_handle(route.get("pattern"), limits.max_route_pattern_length) if v2 else None)
-            or pattern[: limits.max_route_pattern_length],
+            "route_pattern": route_pattern,
             "title": _text(raw.get("title"), limits.max_title_length) if v2 and name == "ui.view" else None,
             **target,
             "target_id": _text(raw.get("targetId"), limits.max_target_id_length) if not v2 else None,
@@ -426,7 +433,10 @@ class Heuristics:
             utm_value = context.get("utm")
             utm: Row = utm_value if isinstance(utm_value, dict) else {}
             maximum = self.config.limits.max_context_value_length
-            referrer = _handle(context.get("referrer"), maximum)
+            raw_referrer = context.get("referrer")
+            if isinstance(raw_referrer, str):
+                raw_referrer = self._redactor.url(raw_referrer)
+            referrer = _handle(raw_referrer, maximum)
             try:
                 host = urlsplit(referrer).hostname if referrer else None
             except ValueError:
@@ -545,7 +555,7 @@ class Heuristics:
             "style": payload["style"],
             "mode": payload["mode"],
             "visible": payload["visible"],
-            "path": path,
+            "path": self._redactor.path(path),
             "pinged_at": at,
             "ip_hash": hashed,
             "ua": user_agent[: limits.max_user_agent_length] if user_agent else None,

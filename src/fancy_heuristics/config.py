@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field, fields
 
+from .paths import SECRET_WORDS
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -73,8 +75,14 @@ class Config:
     throttle_requests: int = 120
     throttle_period_seconds: float = 60.0
     throttle_max_clients: int = 10000
+    redact: bool = True
+    secret_words: tuple[str, ...] = SECRET_WORDS
 
     def __post_init__(self) -> None:
+        if type(self.redact) is not bool:
+            raise TypeError("redact must be a boolean")
+        if not isinstance(self.secret_words, tuple) or any(not isinstance(word, str) for word in self.secret_words):
+            raise TypeError("secret_words must be a tuple of strings")
         for name in ["grid_size", "max_body_bytes", "max_body_chunks", "max_json_depth", "throttle_max_clients"]:
             if type(getattr(self, name)) is not int or getattr(self, name) < 1:
                 raise ValueError(f"{name} must be a positive integer")

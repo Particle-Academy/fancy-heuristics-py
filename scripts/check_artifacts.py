@@ -59,7 +59,9 @@ assert md.requires("fancy-heuristics") in (None, [])
 assert pathlib.Path(h.__file__).is_relative_to(pathlib.Path(__import__("sys").prefix))
 for store in [h.MemoryStore(), h.SQLiteStore(":memory:")]:
     engine=h.Heuristics(store, clock=lambda:1717000000000)
-    assert engine.ingest({"siteKey":"wheel","events":[{"kind":"pageview","path":"/"}]}).accepted==1
+    assert engine.ingest({"siteKey":"wheel","events":[{"kind":"pageview","path":"/reset-password/short"}]}).accepted==1
+    assert next(iter(store.iter_events()))["path"]=="/reset-password/:token"
+    assert h.redact_url("https://example.com/invites/short?secret")=="https://example.com/invites/:token"
     store.close()
 print(json.dumps({"version":h.__version__,"runtime_requirements":md.requires("fancy-heuristics")}))
 """

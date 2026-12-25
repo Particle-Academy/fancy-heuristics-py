@@ -5,6 +5,15 @@ minor version and say what the host must do.
 
 ## [Unreleased]
 
+### Security
+
+- Redact secret-looking event paths, route patterns, pixel paths and session
+  referrers before storage. Referrers lose credentials, queries and fragments;
+  raw route IDs still derive `:id` before redaction. The policy defaults to on,
+  with an explicit `redact` switch and a replaceable `secret_words` list.
+- Add shared address cases on both stores and native guards covering every
+  event type, late session arrivals and redaction before value clipping.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

@@ -16,6 +16,16 @@ Tests come first. Both stores must pass all 48 server fixtures. Print the exact
 shared version and each of the 17 collector exclusions. Native tests cover the
 additional safety boundaries. Run the mutation controls after changing a guard.
 
+The address-policy successor adds 161 server cases per store, including 87
+path/URL cases, pixels and prune. Until it is released, local validation must
+identify the actual wheel metadata version explicitly with
+`pytest --conformance-dev-version=<version>` and
+`scripts/check_guards.py --conformance-dev-version=<version>`; record the
+shared commit and wheel hash in the private receipt. Do not relabel a wheel or
+pin an unpublished version. Without that development flag, the exact released
+pin is required; a missing suite remains a failure. Update the release pin and
+these instructions only after the successor is available on PyPI.
+
 ```bash
 python -m venv .venv
 python -m pip install . --group dev

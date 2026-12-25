@@ -7,19 +7,103 @@ from typing import Any
 import fancy_conformance as shared
 import pytest
 
-from fancy_heuristics import Config, EnvelopeError, Heuristics, Store, cors_headers
+from fancy_heuristics import Config, EnvelopeError, Heuristics, PathRedactor, Store, cors_headers
 
 PIN = "0.67.0"
-SURFACES = {"wire": 20, "cors": 14, "heatmap": 7, "sessions": 7}
-assert shared.version() == PIN
+SURFACES = {"wire": 28, "cors": 14, "heatmap": 7, "sessions": 7, "pixel": 13, "prune": 5, "paths": 87}
 ROWS = [(surface, row) for surface in SURFACES for row in shared.cases("heuristics/" + surface)]
-assert len(ROWS) == 48
+assert len(ROWS) == 161
+
+
+def execute_prune(data: dict[str, Any], store: Store) -> dict[str, Any]:
+    now = data["now"]
+    config = replace(Config(), retention=replace(Config().retention, **data.get("retention", {})))
+    engine = Heuristics(store, config=config, clock=lambda: now)
+    seed = data["seed"]
+    for row in seed["events"]:
+        store.append_event(
+            {
+                "site_key": "suite",
+                "event_id": row["id"],
+                "kind": row["kind"],
+                "path": "/",
+                "occurred_at": now - row["ageMs"],
+            }
+        )
+    for row in seed["pings"]:
+        store.append_ping(
+            {
+                "site_key": row["id"],
+                "path": "/",
+                "style": "badge",
+                "mode": "floating",
+                "visible": True,
+                "pinged_at": now - row["ageMs"],
+            }
+        )
+    for row in seed["sessions"]:
+        store.put_session({"site_key": "suite", "session_id": row["id"], "last_event_at": now - row["ageMs"]})
+    for row in seed["receipts"]:
+        store.put_receipt("suite", row["id"], {"accepted": 1}, now - row["ageMs"])
+
+    def snapshot() -> dict[str, list[str]]:
+        return {
+            "events": sorted(row["event_id"] for row in store.iter_events()),
+            "pings": sorted(row["site_key"] for row in store.pings()),
+            "sessions": sorted(row["session_id"] for row in store.sessions()),
+            "receipts": sorted(
+                row["id"] for row in seed["receipts"] if store.get_receipt("suite", row["id"]) is not None
+            ),
+        }
+
+    before = snapshot()
+    dry = engine.prune(dry_run=True)
+    after_dry = snapshot()
+    removed = engine.prune()
+    return {
+        "before": before,
+        "dry": dry,
+        "afterDry": after_dry,
+        "removed": removed,
+        "remaining": snapshot(),
+        "repeat": engine.prune(),
+    }
 
 
 def execute(surface: str, data: dict[str, Any], store: Store) -> Any:
     limits = replace(Config().limits, **data.get("limits", {}))
     config = replace(Config(), limits=limits, names=tuple(data.get("names", [])))
     engine = Heuristics(store, config=config, clock=lambda: data.get("now", 1717000000000))
+    if surface == "paths":
+        rule = PathRedactor()
+        return rule.path(data["value"]) if data["kind"] == "path" else rule.url(data["value"])
+    if surface == "prune":
+        return execute_prune(data, store)
+    if surface == "pixel":
+        responses = []
+        for payload in data["requests"]:
+            try:
+                engine.ping(payload, public=data["operation"] == "public")
+                responses.append({"status": 202, "ok": True})
+            except EnvelopeError as error:
+                responses.append({"status": 422, "validation": sorted(error.fields)})
+        return {
+            "responses": responses,
+            "pings": [
+                {
+                    wire: ping[key]
+                    for wire, key in [
+                        ("siteKey", "site_key"),
+                        ("style", "style"),
+                        ("mode", "mode"),
+                        ("visible", "visible"),
+                        ("path", "path"),
+                        ("ts", "pinged_at"),
+                    ]
+                }
+                for ping in store.pings()
+            ],
+        }
     if surface == "cors":
         config = replace(config, allowed_origins=tuple(data["allowed_origins"]))
         pairs = cors_headers(data["origin"], config, data["existing_vary"])
@@ -37,7 +121,7 @@ def execute(surface: str, data: dict[str, Any], store: Store) -> Any:
             leaked |= any(secret in json.dumps(body) for secret in data.get("secrets", []))
             for error in body["errors"]:
                 assert isinstance(error["code"], str) and error["code"]
-                if error["code"] not in ["invalid_path", "unknown_name"]:
+                if error["code"] not in ["invalid_path", "unknown_name", "invalid_event_id"]:
                     error["code"] = "<nonempty-code>"
             responses.append({"status": 202, **body})
         except EnvelopeError as error:
@@ -102,7 +186,9 @@ def test_shared_server_cases(store: Store, surface: str, row: dict[str, Any]) ->
     assert shared.equals(execute(surface, row["input"], store), row["expected"])
 
 
-def test_pinned_surface_inventory_and_explicit_collector_exclusions() -> None:
+def test_pinned_surface_inventory_and_explicit_collector_exclusions(request: pytest.FixtureRequest) -> None:
+    expected = request.config.getoption("--conformance-dev-version") or PIN
+    assert shared.version() == expected, "Use the exact pinned release or explicitly identify an unreleased local wheel"
     print(f"fancy-conformance {shared.version()}")
     for surface, count in SURFACES.items():
         assert len(shared.cases("heuristics/" + surface)) == count

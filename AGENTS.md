@@ -16,6 +16,14 @@ events are indexed rejections, not whole-envelope failures.
 Use one CORS layer; the default reflects valid allowed origins and permits
 credentials. Use a real host-owned secret for ip_hash_key if you need keyed IP
 hashes; none means no hash. Never pass raw IP or secrets into custom store rows.
+
+Address redaction defaults to on at ingest, including route patterns, pixel
+paths and session referrers. Config(redact=False) explicitly opts out;
+Config(secret_words=(... ,)) replaces the announcing-word list. Derive :id
+patterns before masking and redact complete values before clipping. This rule
+does not inspect labels or arbitrary metadata and does not rewrite history.
+For opaque short/lower-case codes, exclude pages in the browser collector and
+use Referrer-Policy: no-referrer. See README for the precise limitation.
 Do not use a public collector to import history with skew checks disabled.
 
 The package is the server, not a JS collector replacement. GA-style reports,
