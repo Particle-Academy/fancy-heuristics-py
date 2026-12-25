@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fancy-heuristics"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dependency-free interaction analytics server: wire v1/v2, sessions, heatmaps and keyed pixel pings."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,7 +28,7 @@ Issues = "https://github.com/Particle-Academy/fancy-heuristics-py/issues"
 Source = "https://github.com/Particle-Academy/fancy-heuristics-py"
 
 [dependency-groups]
-test = ["pytest>=8.0", "fancy-conformance==0.67.0"]
+test = ["pytest>=8.0", "fancy-conformance==0.69.0"]
 lint = ["ruff>=0.16"]
 typecheck = ["mypy>=1.11"]
 dev = [{include-group = "test"}, {include-group = "lint"}, {include-group = "typecheck"}]

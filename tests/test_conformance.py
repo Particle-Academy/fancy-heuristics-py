@@ -9,7 +9,7 @@ import pytest
 
 from fancy_heuristics import Config, EnvelopeError, Heuristics, PathRedactor, Store, cors_headers
 
-PIN = "0.67.0"
+PIN = "0.69.0"
 SURFACES = {"wire": 28, "cors": 14, "heatmap": 7, "sessions": 7, "pixel": 13, "prune": 5, "paths": 87}
 ROWS = [(surface, row) for surface in SURFACES for row in shared.cases("heuristics/" + surface)]
 assert len(ROWS) == 161
@@ -186,9 +186,8 @@ def test_shared_server_cases(store: Store, surface: str, row: dict[str, Any]) ->
     assert shared.equals(execute(surface, row["input"], store), row["expected"])
 
 
-def test_pinned_surface_inventory_and_explicit_collector_exclusions(request: pytest.FixtureRequest) -> None:
-    expected = request.config.getoption("--conformance-dev-version") or PIN
-    assert shared.version() == expected, "Use the exact pinned release or explicitly identify an unreleased local wheel"
+def test_pinned_surface_inventory_and_explicit_collector_exclusions() -> None:
+    assert shared.version() == PIN, "The exact published conformance pin is required"
     print(f"fancy-conformance {shared.version()}")
     for surface, count in SURFACES.items():
         assert len(shared.cases("heuristics/" + surface)) == count

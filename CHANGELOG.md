@@ -5,6 +5,19 @@ minor version and say what the host must do.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### Changed
+
+- **BREAKING: address redaction defaults to on.** Upgrade to 0.2.0 and update
+  path-based queries and reports to use `:token` where a secret-looking part
+  was previously stored. Leave `redact=True`; configure `secret_words` for
+  application-specific secret routes. `Config(redact=False)` is an explicit
+  opt-out for hosts that take responsibility for raw addresses.
+- Pin the published fancy-conformance 0.69.0 dev suite: all 161 server cases
+  run on both stores, including 87 address cases. Remove the temporary
+  development-version override.
+
 ### Security
 
 - Redact secret-looking event paths, route patterns, pixel paths and session
@@ -13,6 +26,12 @@ minor version and say what the host must do.
   with an explicit `redact` switch and a replaceable `secret_words` list.
 - Add shared address cases on both stores and native guards covering every
   event type, late session arrivals and redaction before value clipping.
+- **Known limit:** lower-case-only codes and codes shorter than 12 characters
+  can look ordinary without a telling route word. Exclude those pages in the
+  browser collector with `excludePaths` and set `Referrer-Policy: no-referrer`.
+  Decoding is limited to three percent-encoding layers. Labels and arbitrary
+  metadata are outside this path rule; never place secrets there. Existing
+  stored history is not automatically rewritten and needs a host-owned review.
 
 ## [0.1.0] - 2026-12-24
 

@@ -6,7 +6,7 @@ from .core import CORE_NAMES, EnvelopeError, Heuristics, IngestResult, cors_head
 from .paths import SECRET_WORDS, PathRedactor, redact_path, redact_url
 from .stores import MemoryStore, SQLiteStore, Store
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "CORE_NAMES",

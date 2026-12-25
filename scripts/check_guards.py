@@ -601,7 +601,6 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("guard-results.json"))
     parser.add_argument("--timeout", type=float, default=120)
-    parser.add_argument("--conformance-dev-version", help="Explicit unreleased shared-suite wheel metadata version")
     args = parser.parse_args()
     assert args.timeout > 0
     original = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in PACKAGE.glob("*.py")}
@@ -615,10 +614,7 @@ def main() -> None:
         control = scratch / "control"
         control.mkdir()
         env["PYTHONPATH"] = str(ROOT / "src")
-        shared_args = (
-            ["--conformance-dev-version=" + args.conformance_dev_version] if args.conformance_dev_version else []
-        )
-        code, output, cases = run_tests(control, ["tests", *shared_args], env, args.timeout)
+        code, output, cases = run_tests(control, ["tests"], env, args.timeout)
         assert code == 0 and not any(list(case) for case in cases), output
         control_count = len(cases)
         for guard in GUARDS:
@@ -641,9 +637,7 @@ def main() -> None:
                 capture_output=True,
             )
             assert check.returncode == 0, "Mutant package did not import from the isolated copy"
-            code, output, cases = run_tests(
-                target, ["tests/" + guard.tests, "-k", guard.select, *shared_args], env, args.timeout
-            )
+            code, output, cases = run_tests(target, ["tests/" + guard.tests, "-k", guard.select], env, args.timeout)
             failures = [case.attrib["name"] for case in cases if case.find("failure") is not None]
             assert code == 1 and failures, "SURVIVED " + guard.name + "\n" + output
             if guard.store == "both":

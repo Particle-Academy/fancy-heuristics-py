@@ -91,6 +91,8 @@ labels, titles, arbitrary metadata or user-agent strings: these are not path
 fields and this rule does not inspect them. Existing stored history is not
 rewritten. With `Config(redact=False)`, the host takes responsibility for raw
 addresses and referrers.
+Percent decoding stops after three layers; deeper encodings are outside this
+heuristic. Hosts must still prevent secrets from reaching analytics.
 
 Metadata/properties accept flat string/number/boolean/null values, never nested
 values. Event times accept epoch milliseconds or ISO 8601; an omitted time uses
@@ -174,11 +176,9 @@ expires batch-replay memory; event identity persists while its raw event does.
 
 ## Proven coverage and exclusions
 
-The release dependency remains pinned to **fancy-conformance 0.67.0** until the
-next shared suite is published. The address-policy work is also checked against
-the explicitly identified local successor wheel: 161 server cases on each
-store, including all 87 address cases. This is development evidence, not a
-claim that an unpublished shared-suite version can be installed from PyPI.
+Both stores run all **161 server cases in fancy-conformance 0.69.0**, installed
+from PyPI, including all 87 path/URL cases. The exact release pin is required;
+there is no development-version override.
 The 17 JS collector cases are listed explicitly as not applicable, never counted
 as passes. Native tests cover keyed hashes, prune boundaries, simultaneous
 SQLite identities, injected mid-batch failures and ASGI body guards. Guard

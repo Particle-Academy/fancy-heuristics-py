@@ -1,30 +1,26 @@
 # Contributing
 
 The contract is the released PHP README and the accepted heuristics suites in
-fancy-conformance **0.67.0**. Load them through fancy_conformance; never copy a
+fancy-conformance **0.69.0**. Load them through fancy_conformance; never copy a
 loader, generate expected values from this port or silently skip a missing suite.
 The browser collector is complementary, not a second server implementation.
 
 Source layout:
 
 - config.py: immutable host-owned limits and retention defaults.
+- paths.py: the shared address redaction rule and public helpers.
 - core.py: normalization, taxonomy, identities, rollups, heatmaps and pixels.
 - stores.py: one transaction protocol, memory and stdlib SQLite stores.
 - asgi.py: bounded input, CORS, quota and plain ASGI responses.
 
-Tests come first. Both stores must pass all 48 server fixtures. Print the exact
+Tests come first. Both stores must pass all 161 server fixtures. Print the exact
 shared version and each of the 17 collector exclusions. Native tests cover the
 additional safety boundaries. Run the mutation controls after changing a guard.
 
-The address-policy successor adds 161 server cases per store, including 87
-path/URL cases, pixels and prune. Until it is released, local validation must
-identify the actual wheel metadata version explicitly with
-`pytest --conformance-dev-version=<version>` and
-`scripts/check_guards.py --conformance-dev-version=<version>`; record the
-shared commit and wheel hash in the private receipt. Do not relabel a wheel or
-pin an unpublished version. Without that development flag, the exact released
-pin is required; a missing suite remains a failure. Update the release pin and
-these instructions only after the successor is available on PyPI.
+The 161 server cases include 87 path/URL cases, pixels and prune. Install the
+exact published pin from PyPI. No development-version override is accepted;
+a missing suite remains a failure. Derive route IDs from the raw path, and
+redact complete addresses before clipping stored values.
 
 ```bash
 python -m venv .venv
