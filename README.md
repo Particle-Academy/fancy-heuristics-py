@@ -176,7 +176,7 @@ expires batch-replay memory; event identity persists while its raw event does.
 
 ## Proven coverage and exclusions
 
-Both stores run all **161 server cases in fancy-conformance 0.69.0**, installed
+Both stores run all **161 server cases in fancy-conformance 0.70.0**, installed
 from PyPI, including all 87 path/URL cases. The exact release pin is required;
 there is no development-version override.
 The 17 JS collector cases are listed explicitly as not applicable, never counted

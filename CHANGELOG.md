@@ -5,6 +5,10 @@ minor version and say what the host must do.
 
 ## [Unreleased]
 
+### Changed
+
+- Tests: the fancy-conformance pin moved from 0.69.0 to 0.70.0 (dev-only). No runtime change; nothing to do.
+
 ## [0.2.0] - 2026-12-25
 
 ### Changed

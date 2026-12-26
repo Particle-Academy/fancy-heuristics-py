@@ -28,7 +28,7 @@ Issues = "https://github.com/Particle-Academy/fancy-heuristics-py/issues"
 Source = "https://github.com/Particle-Academy/fancy-heuristics-py"
 
 [dependency-groups]
-test = ["pytest>=8.0", "fancy-conformance==0.69.0"]
+test = ["pytest>=8.0", "fancy-conformance==0.70.0"]
 lint = ["ruff>=0.16"]
 typecheck = ["mypy>=1.11"]
 dev = [{include-group = "test"}, {include-group = "lint"}, {include-group = "typecheck"}]

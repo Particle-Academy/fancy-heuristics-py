@@ -9,7 +9,7 @@ import pytest
 
 from fancy_heuristics import Config, EnvelopeError, Heuristics, PathRedactor, Store, cors_headers
 
-PIN = "0.69.0"
+PIN = "0.70.0"
 SURFACES = {"wire": 28, "cors": 14, "heatmap": 7, "sessions": 7, "pixel": 13, "prune": 5, "paths": 87}
 ROWS = [(surface, row) for surface in SURFACES for row in shared.cases("heuristics/" + surface)]
 assert len(ROWS) == 161

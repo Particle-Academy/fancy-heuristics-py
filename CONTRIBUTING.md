@@ -1,7 +1,7 @@
 # Contributing
 
 The contract is the released PHP README and the accepted heuristics suites in
-fancy-conformance **0.69.0**. Load them through fancy_conformance; never copy a
+fancy-conformance **0.70.0**. Load them through fancy_conformance; never copy a
 loader, generate expected values from this port or silently skip a missing suite.
 The browser collector is complementary, not a second server implementation.
 
