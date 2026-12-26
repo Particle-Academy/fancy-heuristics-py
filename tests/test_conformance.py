@@ -10,8 +10,17 @@ import pytest
 from fancy_heuristics import Config, EnvelopeError, Heuristics, PathRedactor, Store, cors_headers
 
 PIN = "0.70.0"
-SURFACES = {"wire": 28, "cors": 14, "heatmap": 7, "sessions": 7, "pixel": 13, "prune": 5, "paths": 87}
-ROWS = [(surface, row) for surface in SURFACES for row in shared.cases("heuristics/" + surface)]
+# Suite ids are spelled out, so a reader (or a tool) can see which suites this port runs.
+SUITES = {
+    "heuristics/wire": 28,
+    "heuristics/cors": 14,
+    "heuristics/heatmap": 7,
+    "heuristics/sessions": 7,
+    "heuristics/pixel": 13,
+    "heuristics/prune": 5,
+    "heuristics/paths": 87,
+}
+ROWS = [(suite.removeprefix("heuristics/"), row) for suite in SUITES for row in shared.cases(suite)]
 assert len(ROWS) == 161
 
 
@@ -189,8 +198,8 @@ def test_shared_server_cases(store: Store, surface: str, row: dict[str, Any]) ->
 def test_pinned_surface_inventory_and_explicit_collector_exclusions() -> None:
     assert shared.version() == PIN, "The exact published conformance pin is required"
     print(f"fancy-conformance {shared.version()}")
-    for surface, count in SURFACES.items():
-        assert len(shared.cases("heuristics/" + surface)) == count
+    for suite, count in SUITES.items():
+        assert len(shared.cases(suite)) == count
     rows = shared.cases("heuristics/collector")
     assert len(rows) == 17
     for row in rows:
