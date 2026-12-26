@@ -9,19 +9,19 @@ import pytest
 
 from fancy_heuristics import Config, EnvelopeError, Heuristics, PathRedactor, Store, cors_headers
 
-PIN = "0.70.0"
+PIN = "0.71.0"
 # Suite ids are spelled out, so a reader (or a tool) can see which suites this port runs.
 SUITES = {
     "heuristics/wire": 28,
     "heuristics/cors": 14,
-    "heuristics/heatmap": 7,
+    "heuristics/heatmap": 8,
     "heuristics/sessions": 7,
     "heuristics/pixel": 13,
     "heuristics/prune": 5,
     "heuristics/paths": 87,
 }
 ROWS = [(suite.removeprefix("heuristics/"), row) for suite in SUITES for row in shared.cases(suite)]
-assert len(ROWS) == 161
+assert len(ROWS) == 162
 
 
 def execute_prune(data: dict[str, Any], store: Store) -> dict[str, Any]:
